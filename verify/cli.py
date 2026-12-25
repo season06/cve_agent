@@ -26,7 +26,10 @@ def _explore(task: tuple[str, str]):
 def _hunt(name: str) -> tuple[str, str | None]:
     """Search the program with one planted bug until a rule breaks."""
     program = load_program((MUTANTS[name],))
-    for scenario in SCENARIOS:
+    # Where the bug lives tells which scenario can show it; the others would only take time.
+    only = {"upgrade": ["upgrades"], "commands": ["commands"]}.get(MUTANTS[name][0])
+    # The largest scenario goes last: nearly every bug shows in a small one.
+    for scenario in only or sorted(SCENARIOS, key=lambda s: s == "messages"):
         seen = {initial_state(program, scenario)}
         queue = list(seen)
         while queue:

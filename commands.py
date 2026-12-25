@@ -64,7 +64,7 @@ def _add(fx: CommandEffects, image: Image) -> None:
     if any(i.name == image.name for i in fx.images()):
         _reply(fx, f"✅ {label} 已經在追蹤清單中")
         return
-    _reply(fx, f"⏳ 正在掃描 {label}，完成後會送出現況")
+    _reply(fx, f"⏳ 正在掃描 {label}，完成後會送出現況，可能需要幾分鐘")
     try:
         scan = fx.pipeline.scan(image.name)
     except pipeline.ScanError as exc:

@@ -6,6 +6,7 @@ import os
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from typing import NamedTuple
 
 import yaml
 
@@ -14,6 +15,12 @@ from pipeline import Image, empty_state
 
 class ConfigError(Exception):
     pass
+
+
+class Watchlist(NamedTuple):
+    platform: str
+    hide: frozenset[str]  # package names whose findings are left out
+    images: list[Image]
 
 
 @contextmanager
@@ -32,27 +39,29 @@ def lock(path: Path, wait: float = 1800):
         yield
 
 
-def load_watchlist(path: Path) -> tuple[str, list[Image]]:
+def load_watchlist(path: Path) -> Watchlist:
     try:
         return _parse_watchlist(path.read_text())
     except OSError as exc:
         raise ConfigError(f"cannot read {path.name}: {exc!r}") from exc
 
 
-def _parse_watchlist(text: str) -> tuple[str, list[Image]]:
+def _parse_watchlist(text: str) -> Watchlist:
     """An empty or broken list is an error: accepting it would delete the whole state."""
     try:
         data = yaml.safe_load(text)
-        platform = data["platform"]
+        platform, hide = data["platform"], data.get("hide_packages") or []
         images = [Image(i["name"], i.get("service") or "", i.get("owner") or "") for i in data["images"]]
     except (yaml.YAMLError, KeyError, TypeError, AttributeError) as exc:
         raise ConfigError(f"cannot read the watchlist: {exc!r}") from exc
+    if not isinstance(hide, list) or not all(isinstance(p, str) for p in hide):
+        raise ConfigError("hide_packages must be a list of package names")
     names = [i.name for i in images]
     if not names or not all(isinstance(n, str) and n for n in names):
         raise ConfigError("the watchlist must list at least one image, each with a name")
     if len(set(names)) != len(names):
         raise ConfigError("the watchlist has the same image twice")
-    return platform, images
+    return Watchlist(platform, frozenset(hide), images)
 
 
 def load_state(path: Path) -> dict:
@@ -89,8 +98,8 @@ def remove_image(path: Path, name: str) -> None:
 
 def _replace_watchlist(path: Path, old: str, new: str, change) -> None:
     """Write only if the edited text means exactly the intended change."""
-    platform, images = _parse_watchlist(old)
-    if _parse_watchlist(new) != (platform, change(images)):
+    before = _parse_watchlist(old)
+    if _parse_watchlist(new) != before._replace(images=change(before.images)):
         raise ConfigError(f"{path.name} has a layout this program cannot edit; change it by hand")
     _write(path, new)
 

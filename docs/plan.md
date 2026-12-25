@@ -29,8 +29,10 @@
 1. **讀取（Load）**：讀取人工維護的 `watchlist.yaml` 與程式維護的 `state.json`。
 2. **掃描（Scan）**：以 Trivy CLI 掃描清單內所有 Image（`--severity CRITICAL`），並記錄實際掃到的 digest。
 3. **找升級 Tag（Resolve）**：處理本次新發現的漏洞，以及 `state.json` 中尚無 `recommended_tag` 的漏洞：
-   * 先檢查同一個 Tag 是否已重新建置（digest 改變）並修好漏洞。
-   * 再從 Registry 列出同主版本、同變體（如 `-alpine`）的 Tag，由小到大以 Trivy 驗證，取第一個不再出現該 CVE 的 Tag。
+   * 同一個 Tag 已重新建置（digest 改變）並修好漏洞時，通知重新拉取即可。
+   * 從 Registry 列出同主版本、同變體（如 `-alpine`）、版號格式相同的較新 Tag。先掃最新的，得知哪些漏洞有解，再以二分搜尋找出能解決同樣漏洞的最小 Tag。
+   * 同版本有 `slim` 或 `alpine` 且 Critical 較少時，另外提示。
+   * 作業系統已停止支援的 Tag 不列入，因為沒有公告不等於沒有漏洞。
 4. **比對（Diff）**：依 2.2 節判斷是否需要推播。沒有事件就更新狀態並結束，不呼叫 LLM。
 5. **摘要（Summarize）**：將 Trivy 提供的漏洞說明交給 LLM，產出繁體中文風險摘要。LLM 失敗時仍照常推播，只省略摘要。
 6. **推播與寫入（Notify & Persist）**：每則訊息推播成功後，立即以原子寫入更新對應的狀態。
@@ -41,6 +43,8 @@
 | 新的 Critical 漏洞 | 狀態中沒有這筆紀錄 |
 | 套件釋出修補版 | `fixed_version` 由空值變為有值 |
 | 可升級的 Image Tag 出現 | `recommended_tag` 由空值變為有值 |
+| 重新建置後已修好 | digest 改變，且該 CVE 不再出現。重新拉取同一個 Tag 即可 |
+| 有較精簡的版本 | 同版本的 `slim` 或 `alpine` 的 Critical 較少，每個 Image 只提示一次 |
 | 開始遭野外利用 | 已追蹤的 Critical 漏洞新列入 CISA KEV |
 
 **首次掃描某個 Image 時**（包含首次執行、清單新增或更換 Tag），只送一則彙總，列出目前所有 Critical CVE 作為基準，不逐筆推播。
@@ -58,7 +62,8 @@ cve-agent/
 ├── pipeline.py         # 單次執行的流程與失敗處理
 ├── messages.py         # Telegram HTML 訊息內容
 ├── scanner.py          # Trivy 掃描封裝與輸出解析
-├── tools.py            # CISA KEV 查詢；Registry Tag 查詢與驗證（Phase 2）
+├── tools.py            # CISA KEV 與 Registry Tag 查詢
+├── upgrade.py          # 挑選可升級的 Tag 與精簡版，並以 Trivy 驗證
 ├── agent.py            # LLM 風險摘要與結構化輸出（Phase 3）
 ├── notifier.py         # Telegram Bot API 傳送
 ├── commands.py         # Telegram 指令：/add、/remove、/list
@@ -76,6 +81,8 @@ cve-agent/
 **1. 追蹤清單（`watchlist.yaml`）**
 ```yaml
 platform: "linux/amd64"     # 與實際部署的架構一致
+hide_packages:              # 不列出這些套件的漏洞
+  - linux-libc-dev          # 只有核心標頭檔，容器用的是主機的核心
 images:
   - name: "python:3.12"
     service: "..."          # 可省略
@@ -90,6 +97,7 @@ images:
   "images": {
     "postgres:16.2-alpine": {
       "digest": "sha256:...",
+      "lean_tag": null,
       "last_scanned_at": "2026-12-25T08:30:00+08:00",
       "findings": {
         "CVE-2026-12345|libssl3|": {
@@ -160,7 +168,7 @@ images:
 * **狀態檔損毀風險**：先寫入暫存檔 `state.json.tmp`，確認完成後再以 `os.replace()` 原子替換，避免程式異常中斷導致檔案空白。
 * **推播失敗導致漏報**：收到 Telegram API `200 OK` 後，才更新該則訊息對應的狀態；失敗的部分由下次排程自動重試。
 * **單一 Image 掃描失敗**：其他 Image 照常處理，最後彙整失敗清單並推播。
-* **排程未啟動**：執行失敗通知無法偵測這種情況，由主機既有的監控通報失敗、逾時或停止。主機本身關機時，兩者都無法通報。
+* **排程未啟動**：執行失敗通知無法偵測這種情況，由主機既有的監控檢查 launchd 工作是否失敗、逾時或停止。主機本身關機時，兩者都無法通報。
 * **Trivy 供應鏈風險**：2026 年 3 月 Trivy 曾遭入侵，v0.69.4 為惡意版本，`trivy-action` 的多數 Tag 也遭竄改（GHSA-69fq-xp46-6x23）。binary 必須鎖定版本並驗證 checksum；若使用 GitHub Actions，必須鎖定完整 commit SHA。
 * **API 速率限制（Rate Limit）**：
   * Docker Hub 匿名查詢有頻率限制，應支援 Registry 認證，並在單次執行內依 digest 快取掃描結果。

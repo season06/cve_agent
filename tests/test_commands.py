@@ -48,9 +48,9 @@ def test_edits_keep_comments_and_other_entries(tmp_path):
     path.write_text(LIST)
     store.add_image(path, Image("redis:7", '快取 "main": #1'))
     assert path.read_text().startswith(LIST)
-    assert store.load_watchlist(path)[1][-1] == Image("redis:7", '快取 "main": #1')
+    assert store.load_watchlist(path).images[-1] == Image("redis:7", '快取 "main": #1')
     store.remove_image(path, "nginx:1.27")
-    assert [i.name for i in store.load_watchlist(path)[1]] == ["python:3.12", "redis:7"]
+    assert [i.name for i in store.load_watchlist(path).images] == ["python:3.12", "redis:7"]
     assert "# keep me" in path.read_text() and "# first" in path.read_text() and "infra" not in path.read_text()
 
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Install or refresh the two launchd jobs. Safe to run again; also use it after changing .env or the code.
-# The com.user. prefix makes a host monitor report failed, late or stopped jobs.
+# Failed, late or stopped jobs have to be noticed by the monitoring of the host itself.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 agents="$HOME/Library/LaunchAgents"

@@ -1,11 +1,11 @@
 # 形式化驗證
 
-使用**窮舉模型檢查（explicit-state model checking）**，直接執行正式的 `core.py`、`messages.py`、`pipeline.py`、`commands.py`，
+使用**窮舉模型檢查（explicit-state model checking）**，直接執行正式的 `core.py`、`messages.py`、`pipeline.py`、`upgrade.py`、`commands.py`，
 不是另外寫一份模型，所以驗過的就是實際會跑的邏輯。
 
 ```sh
 uv run python -m verify                     # 全部
-uv run python -m verify messages            # 只跑一部分：packages、messages、images、commands、mutants
+uv run python -m verify messages            # 只跑一部分：packages、messages、images、rebuilds、commands、upgrades、mutants
 ```
 
 ## 做法
@@ -28,6 +28,17 @@ uv run python -m verify messages            # 只跑一部分：packages、messa
 | R4 不洗版 | 每則警報中的每個 CVE 都至少有一項新事實。沒有變化就不推播 |
 | R5 會補上 | 不論之前如何失敗，只要有一次執行成功，所有遺漏都會補報。掃描失敗一定會通報 |
 | R6 紀錄不過期 | 已消失的漏洞和已移出清單的 Image 會被清除 |
+| R7 修好會告知 | 因重新建置而修好的 CVE，一定先通知才清除。仍留在其他套件（包括隱藏的套件）時，不會說已修好 |
+
+挑選 Tag 另外窮舉 5 個候選 Tag 的所有內容組合（含掃描失敗、作業系統停止支援）：
+
+| 編號 | 保證 |
+|---|---|
+| U1 有憑有據 | 只建議實際掃描過、確定沒有該 CVE 的 Tag，剩餘數量也正確 |
+| U2 同類升級 | 只在同主版本、同變體中找較新的版本 |
+| U3 不遺漏 | 最新 Tag 能解決的漏洞，一定給出建議。只要修好後不再復發，給的就是最小的 Tag |
+| U4 查不到會說 | 所有候選都掃描失敗時回報錯誤，不當成沒有建議 |
+| U5 掃描量有限 | 同一個 Tag 不重複掃描 |
 
 Telegram 指令與每日掃描以任意順序交錯，另外保證：
 
@@ -38,7 +49,7 @@ Telegram 指令與每日掃描以任意順序交錯，另外保證：
 | C3 掃不到就不加入 | 掃描失敗時，清單和紀錄都不變 |
 | C4 一定有結果 | 指令沒有中途當機，就一定完成並回覆。推播失敗時，現況由每日掃描補送 |
 
-`verify/mutants.py` 另外植入 19 個錯誤，例如「掃描失敗當成零漏洞」、「推播失敗仍寫入」。
+`verify/mutants.py` 另外植入 33 個錯誤，例如「掃描失敗當成零漏洞」、「推播失敗仍寫入」。
 檢查器必須全部抓到，否則視為驗證失敗。這是為了確認檢查器本身有效。
 
 ## 沒有保證的事
@@ -54,5 +65,4 @@ Telegram 指令與每日掃描以任意順序交錯，另外保證：
 
 ## 後續階段
 
-修改推播規則時，先改 `verify/model.py` 的規則再改程式。Phase 2 加入「建議 Tag 必須經 Trivy 驗證」，
-Phase 3 加入「LLM 輸出不能改變任何事實，LLM 失敗仍照常推播」。
+修改推播規則時，先改 `verify/model.py` 的規則再改程式。Phase 3 加入「LLM 輸出不能改變任何事實，LLM 失敗仍照常推播」。

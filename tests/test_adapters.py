@@ -157,7 +157,7 @@ def test_broken_watchlist_is_rejected(tmp_path, text):
 
 
 def test_the_real_watchlist_loads():
-    platform, images = store.load_watchlist(store.Path(__file__).parent.parent / "watchlist.yaml")
+    platform, _, images = store.load_watchlist(store.Path(__file__).parent.parent / "watchlist.yaml")
     assert platform and images
 
 
@@ -170,8 +170,8 @@ def test_messages_escape_and_stay_within_the_limit():
     scan = core.ScanResult(findings)
     for record in (None, {"findings": {}}):
         plan = core.plan_image(record, scan, frozenset())
-        parts = messages.render_image(Image("app:1", "a & b"), scan, plan, frozenset())
-        assert sum(len(alerts) for _, alerts in parts) == 30
-        for text, _ in parts:
+        parts = messages.render_image(Image("app:1", "a & b"), scan, plan)
+        assert sum(len(m.alerts) for m in parts) == 30
+        for text in (m.text for m in parts):
             assert len(text) <= messages.MAX_LEN
             assert "<script>" not in text and "p<&>" not in text and "a &amp; b" in text

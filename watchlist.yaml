@@ -1,5 +1,8 @@
 # Images to watch. "platform" must match the architecture you deploy.
 # Each entry needs "name"; "service" and "owner" are optional.
 platform: "linux/amd64"
+# Findings in these packages are left out. linux-libc-dev holds only kernel headers; the kernel is the host's.
+hide_packages:
+  - linux-libc-dev
 images:
   - name: "python:3.12"

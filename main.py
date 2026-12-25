@@ -1,6 +1,7 @@
 """Entry point. Exit codes: 0 complete, 1 something failed (the next run retries it), 2 bad setup."""
 
 import argparse
+import functools
 import os
 import sys
 from datetime import datetime
@@ -9,6 +10,7 @@ from pathlib import Path
 import scanner
 import store
 import tools
+import upgrade
 from notifier import Telegram
 from pipeline import Effects, run
 
@@ -31,7 +33,8 @@ def main() -> int:
 
 
 def scan_all(args) -> int:
-    platform, images = store.load_watchlist(args.watchlist)
+    platform, hide, images = store.load_watchlist(args.watchlist)
+    scan = functools.cache(lambda name: scanner.scan(name, platform, hide))
     state = store.load_state(args.state)
 
     if args.dry_run:
@@ -47,7 +50,8 @@ def scan_all(args) -> int:
         images,
         state,
         Effects(
-            scan=lambda name: scanner.scan(name, platform),
+            scan=scan,
+            advise=functools.partial(upgrade.advise, list_tags=tools.list_tags, scan=scan),
             fetch_kev=tools.fetch_kev,
             send=send,
             save=save,
@@ -56,11 +60,14 @@ def scan_all(args) -> int:
     )
     print(
         f"images={len(images)} sent={report.sent} send_failures={report.send_failures} "
-        f"scan_failures={len(report.scan_failures)} kev={'ok' if report.kev_available else 'unavailable'}",
+        f"scan_failures={len(report.scan_failures)} advice_failures={len(report.advice_failures)} "
+        f"kev={'ok' if report.kev_available else 'unavailable'}",
         file=sys.stderr,
     )
     for name, reason in report.scan_failures.items():
         print(f"scan failed: {name}: {reason}", file=sys.stderr)
+    for name, reason in report.advice_failures.items():
+        print(f"no upgrade advice: {name}: {reason}", file=sys.stderr)
     return 0 if report.ok else 1
 
 

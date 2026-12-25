@@ -12,7 +12,7 @@ LOCAL_TRIVY = Path(__file__).parent / ".tools" / "trivy"
 SEVERITY = "CRITICAL"
 
 
-def scan(image: str, platform: str, timeout: int = 900) -> ScanResult:
+def scan(image: str, platform: str, hide: frozenset[str] = frozenset(), timeout: int = 900) -> ScanResult:
     trivy = os.environ.get("TRIVY_BIN", str(LOCAL_TRIVY))
     cmd = [trivy, "image", "--quiet", "--format", "json", "--scanners", "vuln", "--severity", SEVERITY]
     cmd += ["--image-src", "remote", "--platform", platform, "--", image]
@@ -26,12 +26,12 @@ def scan(image: str, platform: str, timeout: int = 900) -> ScanResult:
         lines = done.stderr.strip().splitlines()
         raise ScanError(lines[-1].lstrip("\t *") if lines else f"trivy exited with {done.returncode}")
     try:
-        return parse(json.loads(done.stdout))
+        return parse(json.loads(done.stdout), hide)
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise ScanError(f"unexpected trivy output: {exc!r}") from exc
 
 
-def parse(report: dict) -> ScanResult:
+def parse(report: dict, hide: frozenset[str] = frozenset()) -> ScanResult:
     metadata = report["Metadata"]
     found: dict[str, Finding] = {}
     for result in report.get("Results") or []:
@@ -43,7 +43,8 @@ def parse(report: dict) -> ScanResult:
             found[finding.key] = _combine(same, finding) if same else finding
     digests = metadata.get("RepoDigests") or [""]
     return ScanResult(
-        findings=tuple(found.values()),
+        findings=tuple(f for f in found.values() if f.pkg_name not in hide),
+        hidden=frozenset(f.key for f in found.values() if f.pkg_name in hide),
         digest=digests[0].rpartition("@")[2],
         os_unsupported=bool((metadata.get("OS") or {}).get("EOSL")),
     )

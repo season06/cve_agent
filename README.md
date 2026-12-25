@@ -1,6 +1,12 @@
 # cve-agent
 
-每日掃描 `watchlist.yaml` 中的開源 Image，有新的 Critical CVE、修補版釋出或新列入 CISA KEV 時，以 Telegram 通知。
+每日掃描 `watchlist.yaml` 中的開源 Image，以 Telegram 通知 Critical CVE 的變化：
+
+- 出現新漏洞、套件修補版釋出，或新列入 CISA KEV。
+- 找到可升級的 Image Tag，或同一個 Tag 重新建置後已修好。
+- 同版本有 Critical 較少的精簡版（`slim`、`alpine`）。
+
+建議的 Tag 都先經過 Trivy 實際掃描。
 設計見 [docs/plan.md](docs/plan.md)，行為保證見 [docs/verification.md](docs/verification.md)。
 
 ```sh
@@ -20,6 +26,8 @@ uv run --env-file .env python main.py           # 正式執行，.env 格式見 
 | `/remove python:3.13` | 停止追蹤 |
 | `/list` | 列出追蹤中的 Image 和 Critical CVE 數量 |
 
+`hide_packages` 列出不想看到的套件。預設隱藏 `linux-libc-dev`：它只有核心標頭檔，容器用的是主機的核心。
+
 也可以直接編輯 `watchlist.yaml`，下次執行時生效。Bot 改的是同一個檔案，所以 git 會顯示它有變動。
 
 ## 排程
@@ -30,7 +38,7 @@ uv run --env-file .env python main.py           # 正式執行，.env 格式見 
 
 - `com.user.cve-agent`：每天 08:30 掃描。
 - `com.user.cve-agent-bot`：常駐，接收 Telegram 指令。
-- 記錄在 `~/Library/Logs/cve-agent/`。工作失敗、逾時或停止時，由主機自己的監控通知。
+- 記錄在 `~/Library/Logs/cve-agent/`。工作失敗、逾時或停止時，需由主機自己的監控發現，可檢查這兩個 launchd 工作。
 
 ## 開發
 

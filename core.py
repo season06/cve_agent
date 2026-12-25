@@ -5,6 +5,7 @@ No I/O here. verify/ runs this module and pipeline.py exhaustively, so every rul
 """
 
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 NEW = "new"
 FIX_RELEASED = "fix_released"
@@ -22,6 +23,7 @@ class Finding:
     installed_version: str = ""
     fixed_version: str | None = None
     recommended_tag: str | None = None
+    remaining: int | None = None  # Critical CVEs in recommended_tag, known only when it was just looked up
     cvss: float | None = None
     title: str = ""
     url: str = ""
@@ -32,11 +34,20 @@ class Finding:
         return f"{self.cve_id}|{self.pkg_name}|{self.pkg_path}"
 
 
+class Lean(NamedTuple):
+    """A variant of the same version with fewer Critical CVEs."""
+
+    tag: str
+    criticals: int
+
+
 @dataclass(frozen=True)
 class ScanResult:
     findings: tuple[Finding, ...]
     digest: str = ""
     os_unsupported: bool = False
+    hidden: frozenset[str] = frozenset()  # keys of findings in packages the owner chose to hide
+    lean: Lean | None = None  # looked up only while the record has none
 
 
 @dataclass
@@ -54,7 +65,9 @@ class ImagePlan:
     baseline: bool
     alerts: list[CveAlert] = field(default_factory=list)
     silent: dict[str, dict] = field(default_factory=dict)
-    gone: list[str] = field(default_factory=list)
+    gone: list[str] = field(default_factory=list)  # forget without a message
+    resolved: dict[str, list[str]] = field(default_factory=dict)  # CVE id -> keys; the tag was rebuilt without it
+    lean: Lean | None = None  # not told yet
 
 
 def cve_facts(cve_id: str, findings: list[Finding], known: dict[str, dict], kev: frozenset[str] | None):
@@ -106,5 +119,14 @@ def plan_image(record: dict | None, scan: ScanResult, kev: frozenset[str] | None
             plan.alerts.append(CveAlert(cve_id, findings, records, events))
         else:
             plan.silent.update(records)
-    plan.gone = sorted(set(known) - {f.key for f in scan.findings})
+    rebuilt = bool(record and scan.digest and record["digest"] and scan.digest != record["digest"])
+    # A CVE that remains in any package, even a hidden one, is not fixed.
+    present = set(by_cve) | {key.split("|", 1)[0] for key in scan.hidden}
+    for key in sorted(set(known) - {f.key for f in scan.findings}):
+        cve_id = key.split("|", 1)[0]
+        if rebuilt and cve_id not in present:
+            plan.resolved.setdefault(cve_id, []).append(key)
+        else:
+            plan.gone.append(key)
+    plan.lean = scan.lean
     return plan
