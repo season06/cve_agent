@@ -4,8 +4,8 @@ import copy
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
-import core
-import messages
+from cve_agent import core
+from cve_agent.telegram import messages
 
 
 class ScanError(Exception):

@@ -4,8 +4,8 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from core import Lean, ScanResult
-from pipeline import AdviceError, ScanError
+from cve_agent.core import Lean, ScanResult
+from cve_agent.pipeline import AdviceError, ScanError
 
 _TAG = re.compile(r"(v?)(\d+(?:\.\d+)*)((?:-[A-Za-z][\w.-]*)?)")
 

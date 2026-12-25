@@ -3,11 +3,10 @@
 import httpx
 import pytest
 
-import bot
-import commands
-import store
-from notifier import Telegram, Unauthorized
-from pipeline import Image
+from cve_agent import store
+from cve_agent.pipeline import Image
+from cve_agent.telegram import bot, commands
+from cve_agent.telegram.client import Telegram, Unauthorized
 
 LIST = """# keep me
 platform: "linux/amd64"

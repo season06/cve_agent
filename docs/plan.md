@@ -56,24 +56,26 @@
 ### 3.1 專案目錄結構
 ```text
 cve-agent/
-├── watchlist.yaml      # [人工維護] 專案追蹤的開源 Image 清單
-├── state.json          # [程式維護] 漏洞狀態紀錄
-├── core.py             # 判斷何時推播、可寫入什麼（純邏輯，無 I/O）
-├── pipeline.py         # 單次執行的流程與失敗處理
-├── messages.py         # Telegram HTML 訊息內容
-├── scanner.py          # Trivy 掃描封裝與輸出解析
-├── tools.py            # CISA KEV 與 Registry Tag 查詢
-├── upgrade.py          # 挑選可升級的 Tag 與精簡版，並以 Trivy 驗證
-├── agent.py            # LLM 風險摘要與結構化輸出（Phase 3）
-├── notifier.py         # Telegram Bot API 傳送
-├── commands.py         # Telegram 指令：/add、/remove、/list
-├── bot.py              # 接收指令的常駐程式
-├── store.py            # 清單讀取、狀態檔原子寫入
-├── main.py             # 主程式進入點
-├── verify/             # 形式化驗證
-├── tests/              # 外部介面測試
-├── scripts/            # 安裝鎖定版本的 Trivy
-└── .env.example        # 環境變數範本（API Key、Telegram Token/Chat ID）
+├── watchlist.yaml          # [人工或 Bot 維護] 專案追蹤的開源 Image 清單
+├── state.json              # [程式維護] 漏洞狀態紀錄，不進 git
+├── src/cve_agent/
+│   ├── __main__.py         # 每日掃描的進入點
+│   ├── core.py             # 判斷何時推播、可寫入什麼（純邏輯，無 I/O）
+│   ├── pipeline.py         # 單次執行的流程與失敗處理
+│   ├── upgrade.py          # 挑選可升級的 Tag 與精簡版，並以 Trivy 驗證
+│   ├── scanner.py          # Trivy 掃描封裝與輸出解析
+│   ├── lookups.py          # CISA KEV 與 Registry Tag 查詢
+│   ├── store.py            # 清單讀寫、狀態檔原子寫入、檔案鎖
+│   ├── agent.py            # LLM 風險摘要與結構化輸出（Phase 3）
+│   └── telegram/
+│       ├── bot.py          # 接收指令的常駐程式
+│       ├── commands.py     # Telegram 指令：/add、/remove、/list
+│       ├── messages.py     # Telegram HTML 訊息內容
+│       └── client.py       # Telegram Bot API 傳送與接收
+├── verify/                 # 形式化驗證
+├── tests/                  # 外部介面測試
+├── scripts/                # 安裝鎖定版本的 Trivy、設定排程
+└── .env.example            # 環境變數範本（Telegram Token/Chat ID）
 ```
 
 ### 3.2 資料檔規格
@@ -156,7 +158,7 @@ images:
 
 | 階段 | 目標 | 交付產出 |
 | :--- | :--- | :--- |
-| **Phase 1：基礎掃描與推播（MVP）** | 打通確定性流水線，穩定掃描與發送通知 | `watchlist.yaml`、`scanner.py`、新版 `state.json` 與原子寫入、首次基準彙總、KEV 標示、`notifier.py`、形式化驗證 |
+| **Phase 1：基礎掃描與推播（MVP）** | 打通確定性流水線，穩定掃描與發送通知 | `watchlist.yaml`、`scanner.py`、新版 `state.json` 與原子寫入、首次基準彙總、KEV 標示、`telegram/client.py`、形式化驗證 |
 | **Phase 2：自動反推修補 Tag** | 解決「知道套件修補版，但不知道該升哪個 Image Tag」的痛點 | Registry Tag 查詢、Trivy 驗證、Tag 出現時的推播 |
 | **Phase 3：LLM 風險摘要** | 將漏洞說明轉為繁體中文白話摘要 | `agent.py`、Structured Output 驗證、LLM 失敗時的降級處理 |
 | **Phase 4：排程部署與錯誤告警** | 上線每日自動執行，並能發現掃描失敗或排程未啟動 | launchd 設定、由既有主機監控通報失敗與逾時、Telegram 管理清單 |

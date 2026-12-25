@@ -1,6 +1,6 @@
 # 形式化驗證
 
-使用**窮舉模型檢查（explicit-state model checking）**，直接執行正式的 `core.py`、`messages.py`、`pipeline.py`、`upgrade.py`、`commands.py`，
+使用**窮舉模型檢查（explicit-state model checking）**，直接執行 `src/cve_agent/` 中正式的 `core.py`、`pipeline.py`、`upgrade.py`、`telegram/messages.py`、`telegram/commands.py`，
 不是另外寫一份模型，所以驗過的就是實際會跑的邏輯。
 
 ```sh

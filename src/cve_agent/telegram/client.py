@@ -4,7 +4,7 @@ import time
 
 import httpx
 
-from pipeline import SendError
+from cve_agent.pipeline import SendError
 
 
 class Unauthorized(Exception):

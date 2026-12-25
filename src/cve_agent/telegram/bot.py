@@ -6,22 +6,15 @@ import sys
 import time
 import traceback
 from datetime import datetime
-from pathlib import Path
 
-import commands
-import scanner
-import store
-import tools
-import upgrade
-from notifier import Telegram, Unauthorized
-from pipeline import Effects, SendError
-
-ROOT = Path(__file__).parent
-WATCHLIST, STATE, LOCK = ROOT / "watchlist.yaml", ROOT / "state.json", ROOT / "state.lock"
+from cve_agent import lookups, scanner, store, upgrade
+from cve_agent.pipeline import Effects, SendError
+from cve_agent.telegram import commands
+from cve_agent.telegram.client import Telegram, Unauthorized
 
 
 def scan(name: str):
-    watchlist = store.load_watchlist(WATCHLIST)
+    watchlist = store.load_watchlist(store.WATCHLIST)
     return scanner.scan(name, watchlist.platform, watchlist.hide)
 
 
@@ -29,17 +22,17 @@ def effects(telegram: Telegram) -> commands.CommandEffects:
     return commands.CommandEffects(
         pipeline=Effects(
             scan=scan,
-            advise=functools.partial(upgrade.advise, list_tags=tools.list_tags, scan=scan),
-            fetch_kev=tools.fetch_kev,
+            advise=functools.partial(upgrade.advise, list_tags=lookups.list_tags, scan=scan),
+            fetch_kev=lookups.fetch_kev,
             send=telegram.send,
-            save=lambda state: store.save_state(STATE, state),
+            save=lambda state: store.save_state(store.STATE, state),
             now=lambda: datetime.now().astimezone().isoformat(timespec="seconds"),
         ),
-        lock=lambda: store.lock(LOCK),
-        images=lambda: store.load_watchlist(WATCHLIST).images,
-        state=lambda: store.load_state(STATE),
-        add=lambda image: store.add_image(WATCHLIST, image),
-        remove=lambda name: store.remove_image(WATCHLIST, name),
+        lock=lambda: store.lock(store.LOCK),
+        images=lambda: store.load_watchlist(store.WATCHLIST).images,
+        state=lambda: store.load_state(store.STATE),
+        add=lambda image: store.add_image(store.WATCHLIST, image),
+        remove=lambda name: store.remove_image(store.WATCHLIST, name),
     )
 
 

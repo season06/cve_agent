@@ -3,12 +3,12 @@
 import json
 import os
 import subprocess
-from pathlib import Path
 
-from core import Finding, ScanResult
-from pipeline import ScanError
+from cve_agent.core import Finding, ScanResult
+from cve_agent.pipeline import ScanError
+from cve_agent.store import ROOT
 
-LOCAL_TRIVY = Path(__file__).parent / ".tools" / "trivy"
+LOCAL_TRIVY = ROOT / ".tools" / "trivy"
 SEVERITY = "CRITICAL"
 
 

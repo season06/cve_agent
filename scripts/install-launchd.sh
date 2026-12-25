@@ -8,7 +8,7 @@ logs="$HOME/Library/Logs/cve-agent"
 domain="gui/$(id -u)"
 mkdir -p "$logs"
 
-install_job() { # label, program, schedule keys
+install_job() { # label, module, log name, schedule keys
   local plist="$agents/$1.plist"
   cat > "$plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -16,10 +16,10 @@ install_job() { # label, program, schedule keys
 <plist version="1.0"><dict>
   <key>Label</key><string>$1</string>
   <key>ProgramArguments</key><array><string>/bin/bash</string><string>$root/scripts/run.sh</string><string>$2</string></array>
-  $3
+  $4
   <key>ProcessType</key><string>Background</string>
-  <key>StandardOutPath</key><string>$logs/${2%.py}.log</string>
-  <key>StandardErrorPath</key><string>$logs/${2%.py}.log</string>
+  <key>StandardOutPath</key><string>$logs/$3.log</string>
+  <key>StandardErrorPath</key><string>$logs/$3.log</string>
 </dict></plist>
 PLIST
   plutil -lint -s "$plist"
@@ -32,7 +32,7 @@ PLIST
   echo "loaded $1"
 }
 
-install_job com.user.cve-agent main.py \
+install_job com.user.cve-agent cve_agent main \
   '<key>StartCalendarInterval</key><dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>30</integer></dict>'
-install_job com.user.cve-agent-bot bot.py \
+install_job com.user.cve-agent-bot cve_agent.telegram.bot bot \
   '<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>60</integer>'

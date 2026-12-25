@@ -15,8 +15,14 @@ from dataclasses import dataclass, field
 from itertools import product
 from pathlib import Path
 
-ROOT = Path(__file__).parent.parent
-MODULES = ("core", "messages", "pipeline", "upgrade", "commands")
+SOURCE = Path(__file__).parent.parent / "src" / "cve_agent"
+MODULES = {  # in import order
+    "core": "core",
+    "messages": "telegram/messages",
+    "pipeline": "pipeline",
+    "upgrade": "upgrade",
+    "commands": "telegram/commands",
+}
 
 
 class Crash(BaseException):
@@ -31,25 +37,34 @@ class Violation(Exception):
 
 
 def load_program(edits: tuple[tuple[str, str, str], ...] = ()) -> types.SimpleNamespace:
-    """Load the real modules from source, optionally with (module, old, new) edits to plant a bug."""
-    saved = {name: sys.modules.pop(name, None) for name in MODULES}
+    """Load the real modules from source, optionally with (module, old, new) edits to plant a bug.
+
+    They go into a fresh, empty package. An edited module can therefore never mix with an unedited one, and
+    code under test that starts to import a module with real side effects fails here at once.
+    """
+    outside = {name: sys.modules.pop(name) for name in list(sys.modules) if name.split(".")[0] == "cve_agent"}
     try:
-        for name in MODULES:
-            source = (ROOT / f"{name}.py").read_text()
-            for module, old, new in edits:
-                if module == name:
+        for name in ("cve_agent", "cve_agent.telegram"):
+            package = sys.modules[name] = types.ModuleType(name)
+            package.__path__ = []
+        sys.modules["cve_agent"].telegram = sys.modules["cve_agent.telegram"]
+        loaded = {}
+        for name, path in MODULES.items():
+            source = (SOURCE / f"{path}.py").read_text()
+            for target, old, new in edits:
+                if target == name:
                     if source.count(old) != 1:
-                        raise ValueError(f"edit no longer matches {name}.py: {old!r}")
+                        raise ValueError(f"edit no longer matches {path}.py: {old!r}")
                     source = source.replace(old, new)
-            module = types.ModuleType(name)
-            sys.modules[name] = module
-            exec(compile(source, f"{name}.py", "exec"), module.__dict__)
-        return types.SimpleNamespace(**{name: sys.modules[name] for name in MODULES})
+            full_name = f"cve_agent.{path.replace('/', '.')}"
+            module = loaded[name] = sys.modules[full_name] = types.ModuleType(full_name)
+            setattr(sys.modules[full_name.rpartition(".")[0]], name, module)
+            exec(compile(source, f"{path}.py", "exec"), module.__dict__)
+        return types.SimpleNamespace(**loaded)
     finally:
-        for name, module in saved.items():
-            sys.modules.pop(name, None)
-            if module is not None:
-                sys.modules[name] = module
+        for name in [n for n in sys.modules if n.split(".")[0] == "cve_agent"]:
+            del sys.modules[name]
+        sys.modules.update(outside)
 
 
 # ---------------------------------------------------------------- the outside world

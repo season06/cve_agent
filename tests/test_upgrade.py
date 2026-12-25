@@ -3,14 +3,9 @@
 import httpx
 import pytest
 
-import core
-import messages
-import pipeline
-import scanner
-import store
-import tools
-import upgrade
-from pipeline import AdviceError, Image
+from cve_agent import core, lookups, pipeline, scanner, store, upgrade
+from cve_agent.pipeline import AdviceError, Image
+from cve_agent.telegram import messages
 
 
 def registry(handler):
@@ -33,7 +28,7 @@ def test_list_tags_logs_in_anonymously_and_follows_pages():
         link = '</v2/library/python/tags/list?last=a>; rel="next"'
         return httpx.Response(200, json={"tags": ["a"]}, headers={"link": link})
 
-    assert tools.list_tags("python", registry(handle)) == ["a", "b"]
+    assert lookups.list_tags("python", registry(handle)) == ["a", "b"]
     assert asked[0].startswith("https://registry-1.docker.io/v2/library/python/tags/list")
 
 
@@ -50,7 +45,7 @@ def test_list_tags_finds_the_registry(repository, url):
         assert str(request.url).startswith(url)
         return httpx.Response(200, json={"tags": None})
 
-    assert tools.list_tags(repository, registry(handle)) == []
+    assert lookups.list_tags(repository, registry(handle)) == []
 
 
 @pytest.mark.parametrize(
@@ -65,7 +60,7 @@ def test_list_tags_finds_the_registry(repository, url):
 )
 def test_registry_trouble_is_an_advice_error(reply):
     with pytest.raises(AdviceError):
-        tools.list_tags("python", registry(lambda request: reply))
+        lookups.list_tags("python", registry(lambda request: reply))
 
 
 @pytest.mark.parametrize(

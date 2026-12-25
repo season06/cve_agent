@@ -7,21 +7,16 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-import scanner
-import store
-import tools
-import upgrade
-from notifier import Telegram
-from pipeline import Effects, run
-
-ROOT = Path(__file__).parent
+from cve_agent import lookups, scanner, store, upgrade
+from cve_agent.pipeline import Effects, run
+from cve_agent.telegram.client import Telegram
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="python -m cve_agent", description=__doc__)
     parser.add_argument("--dry-run", action="store_true", help="print messages; send nothing and keep state as is")
-    parser.add_argument("--watchlist", type=Path, default=ROOT / "watchlist.yaml")
-    parser.add_argument("--state", type=Path, default=ROOT / "state.json")
+    parser.add_argument("--watchlist", type=Path, default=store.WATCHLIST)
+    parser.add_argument("--state", type=Path, default=store.STATE)
     args = parser.parse_args()
 
     try:
@@ -51,8 +46,8 @@ def scan_all(args) -> int:
         state,
         Effects(
             scan=scan,
-            advise=functools.partial(upgrade.advise, list_tags=tools.list_tags, scan=scan),
-            fetch_kev=tools.fetch_kev,
+            advise=functools.partial(upgrade.advise, list_tags=lookups.list_tags, scan=scan),
+            fetch_kev=lookups.fetch_kev,
             send=send,
             save=save,
             now=lambda: datetime.now().astimezone().isoformat(timespec="seconds"),

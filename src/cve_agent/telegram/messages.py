@@ -3,7 +3,7 @@
 from html import escape
 from typing import NamedTuple
 
-import core
+from cve_agent import core
 
 MAX_LEN = 4096
 MAX_PACKAGES = 8

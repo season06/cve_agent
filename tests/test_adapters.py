@@ -6,13 +6,10 @@ import subprocess
 import httpx
 import pytest
 
-import core
-import messages
-import scanner
-import store
-import tools
-from notifier import Telegram
-from pipeline import Image, ScanError, SendError
+from cve_agent import core, lookups, scanner, store
+from cve_agent.pipeline import Image, ScanError, SendError
+from cve_agent.telegram import messages
+from cve_agent.telegram.client import Telegram
 
 
 def vuln(**kw):
@@ -116,9 +113,9 @@ def test_telegram_failure_raises_without_the_token(reply):
     ],
 )
 def test_kev_outage_is_unknown_not_empty(monkeypatch, reply, expected):
-    reply.request = httpx.Request("GET", tools.KEV_URL)
+    reply.request = httpx.Request("GET", lookups.KEV_URL)
     monkeypatch.setattr(httpx, "get", lambda *a, **k: reply)
-    assert tools.fetch_kev() == expected
+    assert lookups.fetch_kev() == expected
 
 
 def test_interrupted_write_keeps_the_old_state(tmp_path, monkeypatch):
@@ -157,7 +154,7 @@ def test_broken_watchlist_is_rejected(tmp_path, text):
 
 
 def test_the_real_watchlist_loads():
-    platform, _, images = store.load_watchlist(store.Path(__file__).parent.parent / "watchlist.yaml")
+    platform, _, images = store.load_watchlist(store.WATCHLIST)
     assert platform and images
 
 

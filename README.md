@@ -12,8 +12,8 @@
 ```sh
 uv sync
 ./scripts/install-trivy.sh                      # 安裝鎖定版本的 Trivy，並核對 hash
-uv run python main.py --dry-run                 # 只顯示訊息，不推播、不寫入狀態
-uv run --env-file .env python main.py           # 正式執行，.env 格式見 .env.example
+uv run python -m cve_agent --dry-run            # 只顯示訊息，不推播、不寫入狀態
+uv run --env-file .env python -m cve_agent      # 正式執行，.env 格式見 .env.example
 ```
 
 ## 管理追蹤清單
@@ -41,6 +41,26 @@ uv run --env-file .env python main.py           # 正式執行，.env 格式見 
 - 記錄在 `~/Library/Logs/cve-agent/`。工作失敗、逾時或停止時，需由主機自己的監控發現，可檢查這兩個 launchd 工作。
 
 ## 開發
+
+```text
+src/cve_agent/
+├── __main__.py       每日掃描的進入點
+├── core.py           判斷何時通知、可寫入什麼（純邏輯）
+├── pipeline.py       單次執行的流程與失敗處理
+├── upgrade.py        挑選可升級的 Tag 與精簡版
+├── scanner.py        執行 Trivy 並解析輸出
+├── lookups.py        查詢 CISA KEV 和 Registry Tag
+├── store.py          清單與狀態檔
+└── telegram/
+    ├── bot.py        接收指令的常駐程式
+    ├── commands.py   /add、/remove、/list
+    ├── messages.py   訊息內容
+    └── client.py     Telegram Bot API
+verify/               形式化驗證
+tests/                外部介面測試
+scripts/              安裝 Trivy、設定排程
+docs/                 設計與驗證說明
+```
 
 結束碼：0 完成，1 有項目失敗（下次自動重試），2 設定錯誤。
 

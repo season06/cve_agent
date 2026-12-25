@@ -6,9 +6,9 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from html import escape
 
-import messages
-import pipeline
-from pipeline import Image
+from cve_agent import pipeline
+from cve_agent.pipeline import Image
+from cve_agent.telegram import messages
 
 MENU = {
     "add": "加入追蹤，例如 /add python:3.13",

@@ -10,7 +10,10 @@ from typing import NamedTuple
 
 import yaml
 
-from pipeline import Image, empty_state
+from cve_agent.pipeline import Image, empty_state
+
+ROOT = Path(__file__).parents[2]  # the project folder
+WATCHLIST, STATE, LOCK = ROOT / "watchlist.yaml", ROOT / "state.json", ROOT / "state.lock"
 
 
 class ConfigError(Exception):
