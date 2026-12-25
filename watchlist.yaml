@@ -6,3 +6,4 @@ hide_packages:
   - linux-libc-dev
 images:
   - name: "python:3.12"
+  - name: "redis/redisinsight:3.0"
