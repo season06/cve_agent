@@ -1,11 +1,11 @@
 # 形式化驗證
 
-使用**窮舉模型檢查（explicit-state model checking）**，直接執行正式的 `core.py`、`messages.py`、`pipeline.py`，
+使用**窮舉模型檢查（explicit-state model checking）**，直接執行正式的 `core.py`、`messages.py`、`pipeline.py`、`commands.py`，
 不是另外寫一份模型，所以驗過的就是實際會跑的邏輯。
 
 ```sh
 uv run python -m verify                     # 全部
-uv run python -m verify messages            # 只跑一部分：packages、messages、images、mutants
+uv run python -m verify messages            # 只跑一部分：packages、messages、images、commands、mutants
 ```
 
 ## 做法
@@ -29,7 +29,16 @@ uv run python -m verify messages            # 只跑一部分：packages、messa
 | R5 會補上 | 不論之前如何失敗，只要有一次執行成功，所有遺漏都會補報。掃描失敗一定會通報 |
 | R6 紀錄不過期 | 已消失的漏洞和已移出清單的 Image 會被清除 |
 
-`verify/mutants.py` 另外植入 13 個錯誤，例如「掃描失敗當成零漏洞」、「推播失敗仍寫入」。
+Telegram 指令與每日掃描以任意順序交錯，另外保證：
+
+| 編號 | 保證 |
+|---|---|
+| C1 只聽主人的 | 其他聊天室的訊息完全沒有作用，也不會得到回應 |
+| C2 只動指定的 Image | 指令不影響其他 Image 的清單和紀錄，清單也不會被清空 |
+| C3 掃不到就不加入 | 掃描失敗時，清單和紀錄都不變 |
+| C4 一定有結果 | 指令沒有中途當機，就一定完成並回覆。推播失敗時，現況由每日掃描補送 |
+
+`verify/mutants.py` 另外植入 19 個錯誤，例如「掃描失敗當成零漏洞」、「推播失敗仍寫入」。
 檢查器必須全部抓到，否則視為驗證失敗。這是為了確認檢查器本身有效。
 
 ## 沒有保證的事
@@ -39,6 +48,7 @@ uv run python -m verify messages            # 只跑一部分：packages、messa
 - **可能重複推播**：Telegram 已收下但回應遺失，或送出後、寫入前當機時，下次會再送一次。這是刻意的選擇：寧可重複，不可漏報。
 - **外部資料的正確性**：Trivy 或 CISA 本身漏列、判錯，這裡看不出來。
 - **兩次掃描之間的變化**：漏洞在兩次掃描之間出現又消失，不會被發現。
+- **同時執行**：每日掃描與 Bot 以檔案鎖輪流執行。模型假設鎖有效，鎖本身由一般測試涵蓋。
 - **外部介面**：Trivy 輸出解析、Telegram、檔案寫入由 `tests/` 的一般測試涵蓋，不屬於形式化驗證。
 - **很長的套件清單**：同一 CVE 超過 8 個套件時，訊息只列出前 8 個和其餘數量。
 

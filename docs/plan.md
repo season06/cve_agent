@@ -61,6 +61,8 @@ cve-agent/
 ├── tools.py            # CISA KEV 查詢；Registry Tag 查詢與驗證（Phase 2）
 ├── agent.py            # LLM 風險摘要與結構化輸出（Phase 3）
 ├── notifier.py         # Telegram Bot API 傳送
+├── commands.py         # Telegram 指令：/add、/remove、/list
+├── bot.py              # 接收指令的常駐程式
 ├── store.py            # 清單讀取、狀態檔原子寫入
 ├── main.py             # 主程式進入點
 ├── verify/             # 形式化驗證
@@ -138,7 +140,7 @@ images:
 | **LLM 呼叫** | 單次 Structured Output（PydanticAI 或官方 SDK） | LLM 只產出摘要，不需要 LangGraph 的多步驟流程 |
 | **HTTP 與推播** | `httpx` + Telegram Bot API | 輕量無肥大 SDK 依賴，支援同步/非同步呼叫 |
 | **形式化驗證** | 自製窮舉模型檢查器（Python） | 直接驗證正式程式，沒有模型與程式不一致的問題 |
-| **排程執行** | 自己的主機（macOS） | 每日定時觸發（如早上 08:30），無需常駐 |
+| **排程執行** | 自己的主機（macOS launchd） | 每日定時觸發（如早上 08:30），無需常駐 |
 
 ---
 
@@ -149,7 +151,7 @@ images:
 | **Phase 1：基礎掃描與推播（MVP）** | 打通確定性流水線，穩定掃描與發送通知 | `watchlist.yaml`、`scanner.py`、新版 `state.json` 與原子寫入、首次基準彙總、KEV 標示、`notifier.py`、形式化驗證 |
 | **Phase 2：自動反推修補 Tag** | 解決「知道套件修補版，但不知道該升哪個 Image Tag」的痛點 | Registry Tag 查詢、Trivy 驗證、Tag 出現時的推播 |
 | **Phase 3：LLM 風險摘要** | 將漏洞說明轉為繁體中文白話摘要 | `agent.py`、Structured Output 驗證、LLM 失敗時的降級處理 |
-| **Phase 4：排程部署與錯誤告警** | 上線每日自動執行，並能發現掃描失敗或排程未啟動 | 排程設定檔、執行失敗通知、外部 heartbeat |
+| **Phase 4：排程部署與錯誤告警** | 上線每日自動執行，並能發現掃描失敗或排程未啟動 | launchd 設定、由既有主機監控通報失敗與逾時、Telegram 管理清單 |
 
 ---
 
@@ -158,7 +160,7 @@ images:
 * **狀態檔損毀風險**：先寫入暫存檔 `state.json.tmp`，確認完成後再以 `os.replace()` 原子替換，避免程式異常中斷導致檔案空白。
 * **推播失敗導致漏報**：收到 Telegram API `200 OK` 後，才更新該則訊息對應的狀態；失敗的部分由下次排程自動重試。
 * **單一 Image 掃描失敗**：其他 Image 照常處理，最後彙整失敗清單並推播。
-* **排程未啟動**：執行失敗通知無法偵測這種情況，因此每次成功執行後向外部 heartbeat 服務回報，逾時未回報即告警。
+* **排程未啟動**：執行失敗通知無法偵測這種情況，由主機既有的監控通報失敗、逾時或停止。主機本身關機時，兩者都無法通報。
 * **Trivy 供應鏈風險**：2026 年 3 月 Trivy 曾遭入侵，v0.69.4 為惡意版本，`trivy-action` 的多數 Tag 也遭竄改（GHSA-69fq-xp46-6x23）。binary 必須鎖定版本並驗證 checksum；若使用 GitHub Actions，必須鎖定完整 commit SHA。
 * **API 速率限制（Rate Limit）**：
   * Docker Hub 匿名查詢有頻率限制，應支援 Registry 認證，並在單次執行內依 digest 快取掃描結果。

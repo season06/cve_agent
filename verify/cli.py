@@ -27,7 +27,7 @@ def _hunt(name: str) -> tuple[str, str | None]:
     """Search the program with one planted bug until a rule breaks."""
     program = load_program((MUTANTS[name],))
     for scenario in SCENARIOS:
-        seen = {initial_state(program)}
+        seen = {initial_state(program, scenario)}
         queue = list(seen)
         while queue:
             _, reached, violation = explore_state(program, scenario, queue.pop(0))
@@ -53,7 +53,7 @@ def main() -> int:
             if scenario not in parts:
                 continue
             start, total = time.monotonic(), 0
-            seen = {initial_state(load_program())}
+            seen = {initial_state(load_program(), scenario)}
             frontier = sorted(seen)
             violation = None
             while frontier and not violation:

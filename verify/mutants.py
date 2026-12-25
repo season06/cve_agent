@@ -30,4 +30,26 @@ MUTANTS = {
     "unlisted image kept": ("pipeline", '            del state["images"][name]\n', "            pass\n"),
     "message claims no fix exists": ("messages", "if fixed else", "if False else"),
     "scan failures not reported": ("pipeline", "    if report.scan_failures:\n", "    if False:\n"),
+    "stranger may give commands": (
+        "commands",
+        '    if str(message["chat"]["id"]) != owner_chat:\n        return\n',
+        "",
+    ),
+    "image added although its scan failed": (
+        "commands",
+        '        _reply(fx, f"❌ 無法掃描 {label}，沒有加入清單\\n{escape(str(exc)[:300])}")\n        return\n',
+        "        fx.add(image)\n        return\n",
+    ),
+    "stale record hides the summary of a new image": (
+        "commands",
+        '        state["images"].pop(image.name, None)\n',
+        "",
+    ),
+    "adding one image drops the others": ("commands", "images = [*images, image]", "images = [image]"),
+    "removed image keeps its record": (
+        "commands",
+        "        pipeline.run(left, fx.state(), fx.pipeline, only=frozenset())\n",
+        "",
+    ),
+    "last image can be removed": ("commands", "        if not left:\n", "        if False:\n"),
 }

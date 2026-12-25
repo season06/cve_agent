@@ -48,7 +48,14 @@ def empty_state() -> dict:
     return {"schema_version": 1, "images": {}}
 
 
-def run(images: list[Image], state: dict, fx: Effects, max_len: int = messages.MAX_LEN) -> Report:
+def run(
+    images: list[Image],
+    state: dict,
+    fx: Effects,
+    max_len: int = messages.MAX_LEN,
+    only: frozenset[str] | None = None,
+) -> Report:
+    """Process the watchlist. images is always the full list; only limits which of them are scanned."""
     state = copy.deepcopy(state)
     report = Report()
 
@@ -58,10 +65,13 @@ def run(images: list[Image], state: dict, fx: Effects, max_len: int = messages.M
             del state["images"][name]
         fx.save(state)
 
+    targets = [i for i in images if only is None or i.name in only]
+    if not targets:
+        return report
     kev = fx.fetch_kev()
     report.kev_available = kev is not None
 
-    for image in images:
+    for image in targets:
         try:
             scan = fx.scan(image.name)
         except ScanError as exc:

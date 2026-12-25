@@ -10,12 +10,13 @@ import re
 import sys
 import types
 from collections.abc import Iterator
+from contextlib import nullcontext
 from dataclasses import dataclass
 from itertools import product
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
-MODULES = ("core", "messages", "pipeline")
+MODULES = ("core", "messages", "pipeline", "commands")
 
 
 class Crash(BaseException):
@@ -112,10 +113,19 @@ def worlds_images() -> list[World]:
     return out
 
 
+def worlds_commands() -> list[World]:
+    """What the registry holds. Which of these images are watched is part of the state here."""
+    return [
+        {name: {"CVE-2026-0001": c} if c else {} for name, c in zip(("app:1", "app:2"), pair, strict=True)}
+        for pair in product((None, Cve(((SSL, True),))), repeat=2)
+    ]
+
+
 SCENARIOS = {
     "packages": (worlds_packages, 4096),
     "messages": (worlds_messages, 1),
     "images": (worlds_images, 4096),
+    "commands": (worlds_commands, 4096),
 }
 
 
@@ -161,7 +171,10 @@ def parse_message(text: str) -> tuple[str, str, list[set[tuple]]]:
     """Read a message the way its recipient would: kind, image, and the facts told per CVE."""
     if text.startswith("⚠️"):
         return "failure", "", []
-    kind, image = HEADER.match(text).groups()
+    header = HEADER.match(text)
+    if not header:
+        return "reply", "", []
+    kind, image = header.groups()
     blocks = []
     for block in text.split("\n\n")[1:]:
         cve_id = re.search(r"CVE-\d+-\d+", block)[0]
@@ -209,10 +222,9 @@ class Run:
     crashed: bool
 
 
-def execute(program, world: World, before: str, max_len: int, choices: Choices) -> Run:
+def make_effects(program, world: World, run: Run, choices: Choices, write):
+    """Stand-ins for the outside world that fail on request. write(state) replaces the state file."""
     core, pipeline = program.core, program.pipeline
-    disk = [before]
-    run = Run(json.loads(before), {}, [], set(), False, False, False)
     told: set[tuple] = set()
     old = stored_facts(run.before)
 
@@ -257,13 +269,21 @@ def execute(program, world: World, before: str, max_len: int, choices: Choices) 
         untold = stored_facts(state) - old - told
         if untold:
             raise Violation(f"R1 stored but never delivered: {sorted(untold)}")
-        disk[0] = json.dumps(state, sort_keys=True)
+        write(json.dumps(state, sort_keys=True))
         if choice == 2:
             raise Crash
 
+    return pipeline.Effects(scan, fetch_kev, send, save, lambda: "T")
+
+
+def execute(program, world: World, before: str, max_len: int, choices: Choices) -> Run:
+    pipeline = program.pipeline
+    disk = [before]
+    run = Run(json.loads(before), {}, [], set(), False, False, False)
+    effects = make_effects(program, world, run, choices, lambda text: disk.__setitem__(0, text))
     images = [pipeline.Image(name) for name in world]
     try:
-        pipeline.run(images, json.loads(before), pipeline.Effects(scan, fetch_kev, send, save, lambda: "T"), max_len)
+        pipeline.run(images, json.loads(before), effects, max_len)
     except Crash:
         run.crashed = True
     run.after = json.loads(disk[0])
@@ -315,15 +335,14 @@ def check_run(world: World, run: Run) -> None:
 # ---------------------------------------------------------------- exhaustive search
 
 
-def all_runs(program, world: World, before: str, max_len: int) -> Iterator[tuple[tuple[int, ...], Run | Violation]]:
-    """Every combination of failures for one starting state and one world."""
+def all_runs(attempt) -> Iterator[tuple[tuple[int, ...], object]]:
+    """Every combination of failures. attempt(choices) does one run and checks it."""
     stack: list[tuple[int, ...]] = [()]
     while stack:
         prefix = stack.pop()
         choices = Choices(prefix)
         try:
-            result = execute(program, world, before, max_len, choices)
-            check_run(world, result)
+            result = attempt(choices)
         except Violation as exc:
             result = exc
         yield tuple(choices.taken), result
@@ -334,10 +353,18 @@ def all_runs(program, world: World, before: str, max_len: int) -> Iterator[tuple
 
 def explore_state(program, scenario: str, before: str) -> tuple[int, set[str], str | None]:
     """Try every world and failure from one state file. Returns (runs, next states, first violation)."""
+    if scenario == "commands":
+        return explore_commands(program, before)
     make_worlds, max_len = SCENARIOS[scenario]
     runs, reached = 0, set()
     for world in make_worlds():
-        for choices, result in all_runs(program, world, before, max_len):
+
+        def attempt(choices, world=world):
+            run = execute(program, world, before, max_len, choices)
+            check_run(world, run)
+            return run
+
+        for choices, result in all_runs(attempt):
             runs += 1
             if isinstance(result, Violation):
                 return runs, reached, f"{result}\n  state: {before}\n  world: {world}\n  choices: {choices}"
@@ -345,5 +372,113 @@ def explore_state(program, scenario: str, before: str) -> tuple[int, set[str], s
     return runs, reached, None
 
 
-def initial_state(program) -> str:
-    return json.dumps(program.pipeline.empty_state(), sort_keys=True)
+def initial_state(program, scenario: str) -> str:
+    state = program.pipeline.empty_state()
+    return json.dumps({"watch": ["app:1"], "state": state} if scenario == "commands" else state, sort_keys=True)
+
+
+# ---------------------------------------------------------------- Telegram commands
+
+OWNER = "1"
+ACTIONS = [
+    *((OWNER, f"/{verb} {name}") for verb in ("add", "remove") for name in ("app:1", "app:2")),
+    (OWNER, "/list"),
+    (OWNER, "/add app"),
+    (OWNER, "hello"),
+    ("2", "/add app:2"),
+    ("2", "/remove app:1"),
+    ("2", "/list"),
+    None,  # the daily run
+]
+
+
+def explore_commands(program, before: str) -> tuple[int, set[str], str | None]:
+    """Commands and daily runs in any order. The state is the watchlist file plus the state file."""
+    runs, reached = 0, set()
+    for world in worlds_commands():
+        for action in ACTIONS:
+
+            def attempt(choices, world=world, action=action):
+                return run_action(program, world, before, action, choices)
+
+            for choices, result in all_runs(attempt):
+                runs += 1
+                if isinstance(result, Violation):
+                    detail = f"\n  state: {before}\n  world: {world}\n  action: {action}\n  choices: {choices}"
+                    return runs, reached, f"{result}{detail}"
+                reached.add(result)
+    return runs, reached, None
+
+
+def run_action(program, world: World, before: str, action: tuple[str, str] | None, choices: Choices) -> str:
+    disk = json.loads(before)
+    watch, state = disk["watch"], json.dumps(disk["state"], sort_keys=True)
+    if action is None:
+        watched = {name: world[name] for name in watch}
+        run = execute(program, watched, state, 4096, choices)
+        check_run(watched, run)
+        return json.dumps({"watch": watch, "state": run.after}, sort_keys=True)
+
+    files = {"watch": list(watch), "state": state}
+    run = Run(json.loads(state), {}, [], set(), False, False, False)
+
+    def write_watchlist(names):
+        choice = choices.pick(3)  # 0 written, 1 crash before, 2 crash after
+        if choice == 1:
+            raise Crash
+        files["watch"] = names
+        if choice == 2:
+            raise Crash
+
+    fx = program.commands.CommandEffects(
+        pipeline=make_effects(program, world, run, choices, lambda text: files.__setitem__("state", text)),
+        lock=nullcontext,
+        images=lambda: [program.pipeline.Image(name) for name in files["watch"]],
+        state=lambda: json.loads(files["state"]),
+        add=lambda image: write_watchlist([*files["watch"], image.name]),
+        remove=lambda name: write_watchlist([n for n in files["watch"] if n != name]),
+    )
+    try:
+        program.commands.handle({"chat": {"id": int(action[0])}, "text": action[1]}, OWNER, fx)
+    except Crash:
+        run.crashed = True
+    run.after = json.loads(files["state"])
+    check_command(world, run, action, watch, files["watch"], len(choices.taken))
+    return json.dumps({"watch": files["watch"], "state": run.after}, sort_keys=True)
+
+
+def check_command(world: World, run: Run, action, watch: list[str], after: list[str], effects_used: int) -> None:
+    def require(ok: bool, message: str) -> None:
+        if not ok:
+            raise Violation(f"{message} ({action[1]!r})")
+
+    sender, text = action
+    verb, _, name = text.partition(" ")
+    target = name if name in world else None
+    old, new = run.before["images"], run.after["images"]
+
+    if sender != OWNER:
+        require(effects_used == 0 and after == watch and old == new, "C1 reacted to a stranger")
+        return
+    allowed = {"/add": {target}, "/remove": {target}}.get(verb, set()) - {None}
+    require(set(watch) ^ set(after) <= allowed and len(after) == len(set(after)), "C2 changed another image")
+    require(len(after) > 0, "C2 emptied the watchlist")
+    for image in set(watch) & set(after) - allowed:
+        require(old.get(image) == new.get(image), f"C2 changed the record of {image}")
+    truth = world_facts(world)
+    for kind, image, blocks in run.delivered:
+        require(kind == "reply" or (kind == "baseline" and image == target), f"C2 unrelated message: {kind} {image}")
+        require(all(facts <= truth for facts in blocks), "R2 false statement")
+    if run.scan_failed:
+        require(after == watch and old == new, "C3 a failed scan changed something")
+    if run.crashed:
+        return
+    if not run.send_failed:
+        require(bool(run.delivered), "C4 no answer to the owner")
+    if verb == "/add" and target and target not in watch and not run.scan_failed:
+        require(target in after, "C4 image not added")
+        if not run.send_failed:
+            told = any(kind == "baseline" for kind, _, _ in run.delivered)
+            require(told and target in new, "C4 added without a summary")
+    if verb == "/remove" and target in watch and len(watch) > 1:
+        require(target not in after and target not in new, "C4 image not removed")

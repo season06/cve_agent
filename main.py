@@ -1,7 +1,6 @@
 """Entry point. Exit codes: 0 complete, 1 something failed (the next run retries it), 2 bad setup."""
 
 import argparse
-import fcntl
 import os
 import sys
 from datetime import datetime
@@ -23,20 +22,17 @@ def main() -> int:
     parser.add_argument("--state", type=Path, default=ROOT / "state.json")
     args = parser.parse_args()
 
-    # Two runs at once would overwrite each other's state.
-    lock = open(args.state.with_name("state.lock"), "w")
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        print("another run is in progress", file=sys.stderr)
-        return 2
-
-    try:
-        platform, images = store.load_watchlist(args.watchlist)
-        state = store.load_state(args.state)
+        with store.lock(args.state.with_name("state.lock")):
+            return scan_all(args)
     except store.ConfigError as exc:
         print(exc, file=sys.stderr)
         return 2
+
+
+def scan_all(args) -> int:
+    platform, images = store.load_watchlist(args.watchlist)
+    state = store.load_state(args.state)
 
     if args.dry_run:
         send, save = (lambda text: print(text, end="\n\n")), (lambda state: None)

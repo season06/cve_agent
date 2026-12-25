@@ -1,7 +1,10 @@
 """Watchlist and state files."""
 
+import fcntl
 import json
 import os
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import yaml
@@ -13,19 +16,42 @@ class ConfigError(Exception):
     pass
 
 
+@contextmanager
+def lock(path: Path, wait: float = 1800):
+    """Held while the watchlist or the state changes, so the daily run and the bot take turns."""
+    with open(path, "w") as f:
+        deadline = time.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise ConfigError("another run is still in progress") from None
+                time.sleep(1)
+        yield
+
+
 def load_watchlist(path: Path) -> tuple[str, list[Image]]:
+    try:
+        return _parse_watchlist(path.read_text())
+    except OSError as exc:
+        raise ConfigError(f"cannot read {path.name}: {exc!r}") from exc
+
+
+def _parse_watchlist(text: str) -> tuple[str, list[Image]]:
     """An empty or broken list is an error: accepting it would delete the whole state."""
     try:
-        data = yaml.safe_load(path.read_text())
+        data = yaml.safe_load(text)
         platform = data["platform"]
         images = [Image(i["name"], i.get("service") or "", i.get("owner") or "") for i in data["images"]]
-    except (OSError, yaml.YAMLError, KeyError, TypeError, AttributeError) as exc:
-        raise ConfigError(f"cannot read {path.name}: {exc!r}") from exc
+    except (yaml.YAMLError, KeyError, TypeError, AttributeError) as exc:
+        raise ConfigError(f"cannot read the watchlist: {exc!r}") from exc
     names = [i.name for i in images]
     if not names or not all(isinstance(n, str) and n for n in names):
-        raise ConfigError(f"{path.name} must list at least one image, each with a name")
+        raise ConfigError("the watchlist must list at least one image, each with a name")
     if len(set(names)) != len(names):
-        raise ConfigError(f"{path.name} lists the same image twice")
+        raise ConfigError("the watchlist has the same image twice")
     return platform, images
 
 
@@ -42,11 +68,41 @@ def load_state(path: Path) -> dict:
     return state
 
 
+def add_image(path: Path, image: Image) -> None:
+    """Append to the file as text, so the owner's comments and layout survive."""
+    text = path.read_text()
+    entry = f"  - name: {json.dumps(image.name)}\n"
+    if image.service:
+        entry += f"    service: {json.dumps(image.service, ensure_ascii=False)}\n"
+    _replace_watchlist(path, text, text.rstrip("\n") + "\n" + entry, lambda old: [*old, image])
+
+
+def remove_image(path: Path, name: str) -> None:
+    text = path.read_text()
+    root = yaml.compose(text, Loader=yaml.SafeLoader)
+    items = next(value for key, value in root.value if key.value == "images").value
+    item = next(i for i in items if any(k.value == "name" and v.value == name for k, v in i.value))
+    lines = text.splitlines(keepends=True)
+    del lines[item.start_mark.line : item.value[-1][1].end_mark.line + 1]
+    _replace_watchlist(path, text, "".join(lines), lambda old: [i for i in old if i.name != name])
+
+
+def _replace_watchlist(path: Path, old: str, new: str, change) -> None:
+    """Write only if the edited text means exactly the intended change."""
+    platform, images = _parse_watchlist(old)
+    if _parse_watchlist(new) != (platform, change(images)):
+        raise ConfigError(f"{path.name} has a layout this program cannot edit; change it by hand")
+    _write(path, new)
+
+
 def save_state(path: Path, state: dict) -> None:
+    _write(path, json.dumps(state, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+
+
+def _write(path: Path, text: str) -> None:
     tmp = path.with_name(path.name + ".tmp")
     with open(tmp, "w") as f:
-        json.dump(state, f, indent=2, ensure_ascii=False, sort_keys=True)
-        f.write("\n")
+        f.write(text)
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, path)
