@@ -1,0 +1,5 @@
+# Images to watch. "platform" must match the architecture you deploy.
+# Each entry needs "name"; "service" and "owner" are optional.
+platform: "linux/amd64"
+images:
+  - name: "python:3.12"

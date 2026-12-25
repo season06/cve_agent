@@ -1,0 +1,11 @@
+.env
+.venv/
+.tools/
+.local/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+state.json
+state.json.tmp
+state.lock
+PROGRESS.md
